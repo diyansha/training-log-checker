@@ -97,20 +97,20 @@ def find_spikes(rows, factor=5, window=10):
             spikes.append((step, grad, avg))
     return spikes
 
-def collect_findings(rows):
+def collect_findings(rows, stall_window, spike_factor):
     """Run all three checks and turn whatever they find into report lines."""
     findings = []
 
     for step, column, value in find_non_finite(rows):
         findings.append(f"[NaN/inf] {column} first became {value} at step {step}")
 
-    stall = find_stall(rows)
+    stall = find_stall(rows, window=stall_window)
     if stall:
         since_step, count = stall
         findings.append(f"[stall] loss hasn't improved by {STALL_MIN_IMPROVEMENT:.0%} "
                         f"since step {since_step} ({count} logged steps)")
 
-    for step, grad, avg in find_spikes(rows):
+    for step, grad, avg in find_spikes(rows, factor=spike_factor):
         findings.append(f"[spike] grad_norm hit {grad} at step {step} "
                         f"({grad / avg:.1f}x the recent avg of {avg:.2f})")
 
@@ -130,7 +130,17 @@ def print_report(path, rows, findings):
 def main():
     parser = argparse.ArgumentParser(description="Check an AI training log for common failures.")
     parser.add_argument("csv_file", help="path to a CSV with step, loss, grad_norm columns")
+    parser.add_argument("--stall-window", type=int, default=10,
+                        help="logged steps with no real improvement before it counts as a stall (default: 10)")
+    parser.add_argument("--spike-factor", type=float, default=5,
+                        help="flag grad_norm above this many times the recent average (default: 5)")
     args = parser.parse_args()
+
+    # 0 or negative would flag everything (or nothing), so just refuse those
+    if args.stall_window < 1:
+        parser.error("--stall-window has to be at least 1")
+    if args.spike_factor <= 1:
+        parser.error("--spike-factor has to be bigger than 1")
 
     try:
         rows = read_log(args.csv_file)
@@ -140,8 +150,8 @@ def main():
     except ValueError as e:
         print(f"error: {args.csv_file}: {e}", file=sys.stderr)
         sys.exit(1)
-        
-    findings = collect_findings(rows)
+
+    findings = collect_findings(rows, args.stall_window, args.spike_factor)
     print_report(args.csv_file, rows, findings)
 
 
