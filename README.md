@@ -16,7 +16,7 @@ You give it a CSV with `step`, `loss`, and `grad_norm` columns. It reads the fil
 
 - **NaN/inf check:** finds the first step where `loss` or `grad_norm` became `nan` or `inf`. It reports each column separately, so you can see which one broke first (usually the gradient blows up a step or two before the loss does).
 - **Stalled loss:** keeps track of the best loss so far. If loss hasn't beaten it by at least 2% for 10 logged steps in a row, it gets flagged, along with the step where progress stopped. (2% because with 1% the normal noise on a plateau kept counting as "improvement.")
-- **Exploding gradients:** flags any step where `grad_norm` is more than 5x the average of the 10 steps before it. Also, unlike the NaN check, it reports every spike and not just the first, since training can recover from a spike and then spike again.
+- **Exploding gradients:** flags any step where `grad_norm` is more than 5x the average of the 10 steps before it. Also, unlike the NaN check, it reports every spike and not just the first, since training can recover from a spike and then spike again. (The 5x factor is just a default, see "Changing the thresholds" below.)
 
 If the file is missing, empty, or missing a column, it prints an error and exits. Also, if a single row has a non-number in it (like a half-written last line from a crashed run), it skips that row with a warning and checks the rest.
 
@@ -75,6 +75,15 @@ python3 src/checker.py tests/bad_row.csv         # skips 2 broken rows, still re
 python3 src/checker.py tests/missing_column.csv  # error: missing column(s): grad_norm
 ```
 
+### Changing the thresholds
+
+The defaults are a 10-step stall window and a 5x spike factor. You can change both:
+```bash
+python3 src/checker.py tests/stalled_loss.csv --stall-window 20   # no flag, the stall only lasted 15 steps
+python3 src/checker.py tests/grad_spike.csv --spike-factor 30     # no flag, the spike was only 25.5x
+python3 src/checker.py --help                                     # shows all options
+```
+
 ### Sample logs in `tests/`
 
 | File | What's in it |
@@ -105,8 +114,10 @@ MVP (v1.0):
 - [x] Combine everything into one summary report
 - [x] Handle missing file, empty file, missing columns, and bad rows
 
+Schedule feature (built on the `threshold-flags` branch):
+- [x] Command-line flags for thresholds (`--stall-window`, `--spike-factor`)
+
 Next:
-- [ ] Command-line flags for thresholds (`--stall-window`, `--spike-factor`)
 - [ ] Plot the loss curve and mark where problems happen (`matplotlib`)
 - [ ] Save the report as JSON or a text file
 - [ ] Watch mode that checks the log while training is still running
