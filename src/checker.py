@@ -58,6 +58,23 @@ def find_stall(rows, window=10):
         return best_step, rows_since_best
     return None
 
+def find_spikes(rows, factor=5, window=10):
+    """Return (step, grad_norm, recent_avg) for every gradient spike."""
+    # skip inf/nan here too, one inf in the window would make the average inf
+    # and then nothing after it could ever count as a spike
+    grads = [(row["step"], row["grad_norm"]) for row in rows if math.isfinite(row["grad_norm"])]
+
+    spikes = []
+    # start at `window` so every row has a full window behind it to compare to.
+    # means the first 10 rows never get checked, fine for now
+    for i in range(window, len(grads)):
+        step, grad = grads[i]
+        recent = [g for _, g in grads[i - window:i]]
+        avg = sum(recent) / window
+        if grad > factor * avg:
+            spikes.append((step, grad, avg))
+    return spikes
+
 def main():
     parser = argparse.ArgumentParser(description="Check an AI training log for common failures.")
     parser.add_argument("csv_file", help="path to a CSV with step, loss, grad_norm columns")
@@ -78,6 +95,13 @@ def main():
         print(f"[stall] loss hasn't improved by {STALL_MIN_IMPROVEMENT:.0%} since step {since_step} ({count} logged steps)")
     else:
         print("No stalled loss found.")
+
+    spikes = find_spikes(rows)
+    if spikes:
+        for step, grad, avg in spikes:
+            print(f"[spike] grad_norm hit {grad} at step {step} ({grad / avg:.1f}x the recent avg of {avg:.2f})")
+    else:
+        print("No gradient spikes found.")
 
 
 if __name__ == "__main__":
