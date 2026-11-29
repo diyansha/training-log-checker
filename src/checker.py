@@ -75,33 +75,44 @@ def find_spikes(rows, factor=5, window=10):
             spikes.append((step, grad, avg))
     return spikes
 
+def collect_findings(rows):
+    """Run all three checks and turn whatever they find into report lines."""
+    findings = []
+
+    for step, column, value in find_non_finite(rows):
+        findings.append(f"[NaN/inf] {column} first became {value} at step {step}")
+
+    stall = find_stall(rows)
+    if stall:
+        since_step, count = stall
+        findings.append(f"[stall] loss hasn't improved by {STALL_MIN_IMPROVEMENT:.0%} "
+                        f"since step {since_step} ({count} logged steps)")
+
+    for step, grad, avg in find_spikes(rows):
+        findings.append(f"[spike] grad_norm hit {grad} at step {step} "
+                        f"({grad / avg:.1f}x the recent avg of {avg:.2f})")
+
+    return findings
+
+
+def print_report(path, rows, findings):
+    print(f"Training log report: {path} ({len(rows)} rows, steps {rows[0]['step']}-{rows[-1]['step']})")
+    if not findings:
+        print("  No problems found.")
+        return
+    for line in findings:
+        print("  " + line)
+    word = "problem" if len(findings) == 1 else "problems"
+    print(f"{len(findings)} {word} found.")
+
 def main():
     parser = argparse.ArgumentParser(description="Check an AI training log for common failures.")
     parser.add_argument("csv_file", help="path to a CSV with step, loss, grad_norm columns")
     args = parser.parse_args()
 
     rows = read_log(args.csv_file)
-
-    bad_values = find_non_finite(rows)
-    if bad_values:
-        for step, column, value in bad_values:
-            print(f"[NaN/inf] {column} first became {value} at step {step}")
-    else:
-        print("No NaN/inf values found.")
-
-    stall = find_stall(rows)
-    if stall:
-        since_step, count = stall
-        print(f"[stall] loss hasn't improved by {STALL_MIN_IMPROVEMENT:.0%} since step {since_step} ({count} logged steps)")
-    else:
-        print("No stalled loss found.")
-
-    spikes = find_spikes(rows)
-    if spikes:
-        for step, grad, avg in spikes:
-            print(f"[spike] grad_norm hit {grad} at step {step} ({grad / avg:.1f}x the recent avg of {avg:.2f})")
-    else:
-        print("No gradient spikes found.")
+    findings = collect_findings(rows)
+    print_report(args.csv_file, rows, findings)
 
 
 if __name__ == "__main__":
