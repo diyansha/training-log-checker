@@ -1,5 +1,6 @@
 import argparse
 import csv
+import math
 
 def read_log(path):
     """Read the training log CSV and return a list of rows (one dict per step)."""
@@ -17,6 +18,20 @@ def read_log(path):
             })
     return rows
 
+def find_non_finite(rows):
+    """For each column, find the first step where it became nan or inf."""
+    problems = []
+    for column in ("loss", "grad_norm"):
+        for row in rows:
+            value = row[column]
+            # Can't use value == float("nan") here because nan never equals
+            # anything, not even itself. isfinite() catches nan AND inf.
+            if not math.isfinite(value):
+                problems.append((row["step"], column, value))
+                break  # once a column breaks, every later row is usually broken too
+    # Sort by step so the report reads in the order things went wrong
+    problems.sort()
+    return problems
 
 def main():
     parser = argparse.ArgumentParser(description="Check an AI training log for common failures.")
@@ -24,8 +39,13 @@ def main():
     args = parser.parse_args()
 
     rows = read_log(args.csv_file)
-    for row in rows:
-        print(row)
+
+    bad_values = find_non_finite(rows)
+    if bad_values:
+        for step, column, value in bad_values:
+            print(f"[NaN/inf] {column} first became {value} at step {step}")
+    else:
+        print("No NaN/inf values found.")
 
 
 if __name__ == "__main__":
