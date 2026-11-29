@@ -1,25 +1,47 @@
 import argparse
 import csv
 import math
+import sys
 
 # 2%, not 1%: with 1% the small up-and-down noise on a plateau kept
 # counting as "improvement" and the stall in stalled_loss.csv was missed.
 STALL_MIN_IMPROVEMENT = 0.02
+REQUIRED_COLUMNS = ("step", "loss", "grad_norm")
 
 def read_log(path):
-    """Read the training log CSV and return a list of rows (one dict per step)."""
+    """Read the training log CSV and return a list of rows (one dict per step).
+
+    Raises ValueError if the file is empty or missing a column.
+    Rows that aren't numbers get skipped with a warning.
+    """
     rows = []
     with open(path, newline="") as f:
         reader = csv.DictReader(f)
+        if reader.fieldnames is None:
+            raise ValueError("file is empty")
+        missing = [col for col in REQUIRED_COLUMNS if col not in reader.fieldnames]
+        if missing:
+            raise ValueError(f"missing column(s): {', '.join(missing)}")
+
         for raw in reader:
             # float() already understands "nan" and "inf", so bad values
             # come through as real floats instead of crashing here!
             # And also the NaN check can then deal with them later.
-            rows.append({
-                "step": int(raw["step"]),
-                "loss": float(raw["loss"]),
-                "grad_norm": float(raw["grad_norm"]),
-            })
+            try:
+                rows.append({
+                    "step": int(raw["step"]),
+                    "loss": float(raw["loss"]),
+                    "grad_norm": float(raw["grad_norm"]),
+                })
+            except (ValueError, TypeError):
+                # crashed runs often leave a half-written last line, so skip the
+                # row instead of killing the whole report.
+                # TypeError = row is too short and a cell comes back as None
+                print(f"warning: skipped line {reader.line_num}, couldn't read it as numbers: {raw}",
+                      file=sys.stderr)
+
+    if not rows:
+        raise ValueError("no usable data rows")
     return rows
 
 def find_non_finite(rows):
@@ -110,7 +132,15 @@ def main():
     parser.add_argument("csv_file", help="path to a CSV with step, loss, grad_norm columns")
     args = parser.parse_args()
 
-    rows = read_log(args.csv_file)
+    try:
+        rows = read_log(args.csv_file)
+    except FileNotFoundError:
+        print(f"error: can't find {args.csv_file}", file=sys.stderr)
+        sys.exit(1)
+    except ValueError as e:
+        print(f"error: {args.csv_file}: {e}", file=sys.stderr)
+        sys.exit(1)
+        
     findings = collect_findings(rows)
     print_report(args.csv_file, rows, findings)
 
