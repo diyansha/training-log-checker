@@ -125,7 +125,7 @@ Next:
 
 ## Demo
 
-Video walkthrough: _coming soon_
+Video walkthrough: https://youtu.be/IkY9_846ZoI
 
 ## Design Docs
 
